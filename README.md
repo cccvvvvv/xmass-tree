@@ -1,6 +1,6 @@
 # 🎄 xmass-tree
 
-> A cozy, spinning **ASCII Christmas tree** that lives in your browser ✨
+> A cozy, spinning **ASCII Christmas tree** that lives in your browser ✨ <br>
 > Made of ~300,000 tiny points and a whole lot of `% * + = @` characters.
 
 👉 **Live demo:** https://cccvvvvv.github.io/xmass-tree/
