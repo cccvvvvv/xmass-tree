@@ -7,6 +7,8 @@
 
 ---
 
+# <p align="center">🎅 Merry Christmas & Happy New Year! 🎆</p>
+
 ## 🌟 What's inside
 
 | | |
@@ -75,5 +77,3 @@ The guestbook stores messages in a free [Supabase](https://supabase.com) Postgre
 - 🤖 Built together with Claude
 
 ---
-
-<p align="center">🎅 Merry Christmas & Happy New Year! 🎆</p>
