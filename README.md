@@ -1,6 +1,6 @@
-# 🎄 X-MASS Tree
+# 🎄 xmass-tree
 
-> A cozy, spinning **ASCII Christmas tree** that lives in your browser ✨ <br>
+> A cozy, spinning **ASCII Christmas tree** that lives in your browser ✨
 > Made of ~300,000 tiny points and a whole lot of `% * + = @` characters.
 
 👉 **Live demo:** https://cccvvvvv.github.io/xmass-tree/
@@ -22,6 +22,7 @@
 | 👦👧 **Two little friends** | A boy and a girl watching the tree; she waves 👋 and he hops every few seconds |
 | 🎶 **Music box carols** | Jingle Bells, Deck the Halls, We Wish You a Merry Christmas and Silent Night, synthesized live in your browser |
 | 📝 **Guestbook** | Visitors can leave a little message 💌, which slowly scrolls by in the corner |
+| 💬 **Live chat** | Chat with everyone who's looking at the tree right now, with a live "🎄 N online" counter |
 
 ## 🕹️ How to play
 
@@ -30,6 +31,7 @@
 - 🎵 Music starts on your first tap (browsers need one click before playing sound 🙈). Press **♪ 음악 끄기** to turn it off
 - ⌨️ `Space` pause · `R` replay
 - 📝 **방명록 쓰기** to sign the guestbook
+- 💬 Chat in the **LIVE CHAT** box (bottom-left, or the 💬 button on phones)
 
 ## 🧠 How it works
 
@@ -46,20 +48,19 @@ Everything is a single `index.html`: no build step, no libraries, no image or au
 - 🎨 **Glow**: bright cells (lights, star, sparkles) are blurred and added back on top for a soft bloom
 - 🔔 **Music**: the Web Audio API plays a music-box tone with a soft bass, pad chords and a little reverb
 
-## 💌 Guestbook setup (Supabase)
+## 💌 Guestbook & chat setup (Supabase)
 
-The guestbook stores messages in a free [Supabase](https://supabase.com) Postgres table.
+The guestbook and the live chat store messages in free [Supabase](https://supabase.com) Postgres tables. The chat uses Supabase Realtime ⚡ to push new messages instantly.
 
 1. 🆕 Create a Supabase project
-2. 🧾 Open **SQL Editor** and run [`guestbook.sql`](./guestbook.sql) (creates the table, read/insert-only policies and a small anti-spam throttle)
+2. 🧾 Open **SQL Editor** and run [`guestbook.sql`](./guestbook.sql) and [`chat.sql`](./chat.sql) (tables, read/insert-only policies, anti-spam throttles and Realtime)
 3. 🔑 Put your project URL and **publishable** key in `index.html`:
    ```js
    const SUPABASE_URL = "https://<project-id>.supabase.co";
    const SUPABASE_ANON_KEY = "sb_publishable_...";
    ```
-   The publishable key is safe to commit 🔓. Row Level Security only lets visitors **read** and **add** messages, never edit or delete them. <br>
-    **⚠️ Never put a `secret` or `service_role` key here!**
-5. 🧹 Remove unwanted messages any time from **Table Editor → guestbook**
+   The publishable key is safe to commit 🔓. Row Level Security only lets visitors **read** and **add** messages, never edit or delete them. ⚠️ Never put a `secret` or `service_role` key here!
+4. 🧹 Remove unwanted messages any time from **Table Editor → guestbook / chat**
 
 ## ⚙️ Little knobs to tweak
 
@@ -69,6 +70,8 @@ The guestbook stores messages in a free [Supabase](https://supabase.com) Postgre
 | `GB_REFRESH` | `10` | How often new guestbook messages are fetched (seconds) |
 | `GB_SCROLL_SPEED` | `14` | Guestbook auto-scroll speed (px/s) 📜 |
 | `GB_COOLDOWN` | `30` | Seconds before the same visitor can post again ⏳ |
+| `CHAT_HISTORY` | `50` | Recent chat messages shown when you join 💬 |
+| `CHAT_COOLDOWN` | `1.2` | Seconds between chat messages 🐢 |
 | `SLEIGH_PERIOD` | `17` | Seconds between sleigh fly-bys 🛷 |
 
 ## 🙏 Credits
@@ -78,3 +81,4 @@ The guestbook stores messages in a free [Supabase](https://supabase.com) Postgre
 - 🤖 Built together with Claude
 
 ---
+
