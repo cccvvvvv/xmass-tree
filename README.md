@@ -7,8 +7,6 @@
 
 ---
 
-# <p align="center">🎅 Merry Christmas & Happy New Year! 🎆</p>
-
 ## 🌟 What's inside
 
 | | |
@@ -53,7 +51,7 @@ Everything is a single `index.html`: no build step, no libraries, no image or au
 The guestbook and the live chat store messages in free [Supabase](https://supabase.com) Postgres tables. The chat uses Supabase Realtime ⚡ to push new messages instantly.
 
 1. 🆕 Create a Supabase project
-2. 🧾 Open **SQL Editor** and run [`guestbook.sql`](./guestbook.sql) and [`chat.sql`](./chat.sql) (tables, read/insert-only policies, anti-spam throttles and Realtime)
+2. 🧾 Open **SQL Editor** and run, in order, [`guestbook.sql`](./guestbook.sql) → [`chat.sql`](./chat.sql) → [`moderation.sql`](./moderation.sql) → [`scale.sql`](./scale.sql) (tables, read/insert-only policies, per-visitor anti-spam limits, Realtime and a lightweight online counter 📈)
 3. 🔑 Put your project URL and **publishable** key in `index.html`:
    ```js
    const SUPABASE_URL = "https://<project-id>.supabase.co";
@@ -61,6 +59,19 @@ The guestbook and the live chat store messages in free [Supabase](https://supaba
    ```
    The publishable key is safe to commit 🔓. Row Level Security only lets visitors **read** and **add** messages, never edit or delete them. ⚠️ Never put a `secret` or `service_role` key here!
 4. 🧹 Remove unwanted messages any time from **Table Editor → guestbook / chat**
+
+## 🛡️ Moderation (owner only)
+
+Run [`moderation.sql`](./moderation.sql) once. Every message then carries an anonymous browser ID, and you can ban a troublemaker from the Supabase **SQL Editor** 🔨:
+
+```sql
+select ban_chat(123);        -- ban whoever wrote chat message #123
+select ban_guestbook(45);    -- ban whoever wrote guestbook entry #45
+select unban('abc123xy');    -- lift one ban
+select unban_all();          -- lift all bans
+```
+
+Banning deletes all of that person's chat and guestbook messages and blocks new ones 🚫. These functions can't be called from the website, only from your Supabase dashboard.
 
 ## ⚙️ Little knobs to tweak
 
@@ -82,3 +93,4 @@ The guestbook and the live chat store messages in free [Supabase](https://supaba
 
 ---
 
+<p align="center">🎅 Merry Christmas & Happy New Year! 🎆</p>
