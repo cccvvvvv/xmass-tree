@@ -13,15 +13,71 @@
   #hud { left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
   #clock { right: 12px; top: calc(10px + env(safe-area-inset-top)); color: #c84646; }
   #fps { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); text-align: right; }
-  #replay { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
-            font: 12px ui-monospace, Menlo, Consolas, monospace; color: #9aa0b8;
-            background: rgba(20,24,40,.6); border: 1px solid #2a3048; border-radius: 6px;
-            padding: 6px 10px; cursor: pointer; }
+  .btn { font: 12px ui-monospace, Menlo, Consolas, "Apple SD Gothic Neo", "Malgun Gothic", monospace;
+         color: #9aa0b8; background: rgba(20,24,40,.6); border: 1px solid #2a3048; border-radius: 6px;
+         padding: 6px 10px; cursor: pointer; }
+  .btn.gold { color: #e8c766; border-color: #5a4a20; }
+  #bar { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); display: flex; gap: 8px; z-index: 6; }
+
+  /* ---- guestbook panel ---- */
+  #gb { position: fixed; z-index: 5; display: flex; flex-direction: column;
+        background: rgba(8,11,24,.55); border: 1px solid rgba(120,130,170,.22); border-radius: 10px;
+        -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+        font: 12px/1.55 ui-monospace, Menlo, Consolas, "Apple SD Gothic Neo", "Malgun Gothic", monospace; color: #c9cee0; }
+  #gb header { display: flex; justify-content: space-between; padding: 8px 12px 6px; color: #e8c766;
+               border-bottom: 1px solid rgba(120,130,170,.16); letter-spacing: .04em; }
+  #gb header .count { color: #6f7690; }
+  #gbList { overflow-y: auto; padding: 4px 12px 10px; scrollbar-width: none; overscroll-behavior: contain;
+            -webkit-mask-image: linear-gradient(transparent, #000 10px, #000 calc(100% - 18px), transparent);
+            mask-image: linear-gradient(transparent, #000 10px, #000 calc(100% - 18px), transparent);
+            transition: opacity .6s; }
+  #gbList::-webkit-scrollbar { display: none; }
+  .gb-item { padding: 6px 0; border-bottom: 1px dashed rgba(120,130,170,.14); }
+  .gb-name { color: #e8c766; }
+  .gb-time { color: #5f6680; font-size: 10px; margin-left: 6px; }
+  .gb-msg { color: #d6dae8; white-space: pre-wrap; word-break: break-word; }
+  .gb-empty { color: #6f7690; padding: 8px 0; }
+  @media (min-width: 900px) { #gb { right: 16px; top: 16px; width: 300px; max-height: 62vh; } }
+  @media (max-width: 899px) { #gb { left: 10px; right: 10px; top: calc(10px + env(safe-area-inset-top)); max-height: 21vh; } }
+
+  /* ---- write dialog ---- */
+  #modal { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+           background: rgba(3,5,12,.6); }
+  #modal[hidden] { display: none; }
+  #gbForm { width: min(360px, calc(100vw - 32px)); background: #0c1020; border: 1px solid #2a3048; border-radius: 12px;
+            padding: 16px; display: flex; flex-direction: column; gap: 10px;
+            font: 13px ui-monospace, Menlo, Consolas, "Apple SD Gothic Neo", "Malgun Gothic", monospace; color: #c9cee0; }
+  #gbForm h3 { margin: 0 0 2px; font-size: 14px; color: #e8c766; font-weight: normal; }
+  #gbForm input, #gbForm textarea { font: inherit; color: #e6e9f3; background: #070a16; border: 1px solid #2a3048;
+            border-radius: 6px; padding: 8px 10px; resize: none; font-size: 16px; }
+  #gbForm .row { display: flex; align-items: center; gap: 8px; }
+  #gbForm .row .grow { flex: 1; color: #8a90a8; font-size: 11px; }
+  #gbForm .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<button id="replay">replay</button>
+<div id="gb">
+  <header><span>* GUESTBOOK *</span><span class="count" id="gbCount"></span></header>
+  <div id="gbList"></div>
+</div>
+<div id="bar">
+  <button class="btn gold" id="write">방명록 쓰기</button>
+  <button class="btn" id="replay">replay</button>
+</div>
+<div id="modal" hidden>
+  <form id="gbForm" autocomplete="off">
+    <h3>방명록 남기기</h3>
+    <input id="gbName" maxlength="20" placeholder="이름 (20자)" required>
+    <textarea id="gbMsg" maxlength="200" rows="4" placeholder="메시지 (200자)" required></textarea>
+    <input id="gbHp" class="hp" tabindex="-1" aria-hidden="true">
+    <div class="row">
+      <span class="grow" id="gbStatus"></span>
+      <button type="button" class="btn" id="gbCancel">취소</button>
+      <button type="submit" class="btn gold" id="gbSend">남기기</button>
+    </div>
+  </form>
+</div>
 <script>
 "use strict";
 // ---------------------------------------------------------------- constants
@@ -465,6 +521,7 @@ const endDrag = () => { dragging = false; };
 cv.addEventListener("pointerup", endDrag); cv.addEventListener("pointercancel", endDrag);
 document.getElementById("replay").onclick = () => { t0 = performance.now(); dragOff = 0; vel = 0; paused = false; };
 addEventListener("keydown", e => {
+  if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
   if (e.code === "Space") { paused = !paused; if (paused) pauseAt = performance.now(); else t0 += performance.now() - pauseAt; }
   if (e.key === "r") document.getElementById("replay").onclick();
 });
@@ -480,6 +537,127 @@ function tick(now) {
 }
 layout();
 requestAnimationFrame(tick);
+
+// ================================================================ guestbook (Supabase REST)
+// Supabase > Project Settings > API (Data API) 에서 복사해 넣으세요.
+const SUPABASE_URL = "";        // 예: "https://abcdefgh.supabase.co"
+const SUPABASE_ANON_KEY = "";   // Publishable key(sb_publishable_…) 또는 legacy anon key. 공개돼도 되는 키, 권한은 RLS로 제한
+const GB_TABLE = "guestbook";
+const GB_SCROLL_SPEED = 14;     // px / sec, 자동 스크롤 속도
+const GB_COOLDOWN = 30;         // sec, 같은 브라우저에서 연속 작성 제한
+
+const gbList = document.getElementById("gbList"), gbCount = document.getElementById("gbCount");
+const modal = document.getElementById("modal"), gbForm = document.getElementById("gbForm");
+const gbName = document.getElementById("gbName"), gbMsg = document.getElementById("gbMsg");
+const gbHp = document.getElementById("gbHp"), gbStatus = document.getElementById("gbStatus");
+const gbSend = document.getElementById("gbSend");
+const gbReady = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
+let gbRows = [], gbSig = "";
+
+async function gbApi(path, opts = {}) {
+  const r = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/rest/v1/${path}`, {
+    ...opts,
+    headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json",
+               // legacy anon key (JWT) also goes in Authorization; new sb_publishable_ keys only need apikey
+               ...(SUPABASE_ANON_KEY.startsWith("eyJ") ? { Authorization: `Bearer ${SUPABASE_ANON_KEY}` } : {}),
+               ...(opts.headers || {}) },
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.status === 204 ? null : r.json();
+}
+
+const pad2 = n => String(n).padStart(2, "0");
+const fmtTime = ts => { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+
+function gbRender() {
+  const items = gbRows.map(row => {
+    const div = document.createElement("div"); div.className = "gb-item";
+    const head = document.createElement("div");
+    const nm = document.createElement("span"); nm.className = "gb-name"; nm.textContent = row.name;
+    const tm = document.createElement("span"); tm.className = "gb-time"; tm.textContent = fmtTime(row.created_at);
+    head.append(nm, tm);
+    const msg = document.createElement("div"); msg.className = "gb-msg"; msg.textContent = row.message;
+    div.append(head, msg);
+    return div;
+  });
+  if (!items.length) {
+    const e = document.createElement("div"); e.className = "gb-empty";
+    e.textContent = gbReady ? "첫 번째 방명록을 남겨주세요 :)" : "방명록 연결 전이에요 (SUPABASE_URL 설정 필요)";
+    items.push(e);
+  }
+  gbList.replaceChildren(...items);
+  gbCount.textContent = gbRows.length ? String(gbRows.length) : "";
+}
+
+async function gbLoad() {
+  if (!gbReady) { gbRender(); return; }
+  try {
+    const rows = await gbApi(`${GB_TABLE}?select=id,name,message,created_at&order=created_at.desc&limit=500`);
+    const sig = rows.length + ":" + (rows[0] ? rows[0].id : "");
+    if (sig !== gbSig) { gbSig = sig; gbRows = rows; gbRender(); }   // keep scroll position if unchanged
+  } catch (e) { if (!gbRows.length) { gbList.textContent = "방명록을 불러오지 못했어요."; } }
+}
+
+// --- slow auto-scroll downward; pause at the end, fade back to the top, repeat
+let gbPos = 0, gbHold = false, gbWaitUntil = performance.now() + 2500, gbPhase = "down", gbLast = performance.now();
+function gbScroll(now) {
+  const dt = Math.min(100, now - gbLast); gbLast = now;
+  const max = gbList.scrollHeight - gbList.clientHeight;
+  if (max > 2 && !gbHold && now >= gbWaitUntil) {
+    if (gbPhase === "down") {
+      gbPos = Math.min(max, gbPos + GB_SCROLL_SPEED * dt / 1000);
+      gbList.scrollTop = gbPos;
+      if (gbPos >= max) { gbPhase = "end"; gbWaitUntil = now + 3000; }
+    } else if (gbPhase === "end") {
+      gbList.style.opacity = "0"; gbPhase = "rewind"; gbWaitUntil = now + 600;
+    } else {
+      gbPos = 0; gbList.scrollTop = 0; gbList.style.opacity = "1"; gbPhase = "down"; gbWaitUntil = now + 2500;
+    }
+  }
+  requestAnimationFrame(gbScroll);
+}
+const gbGrab = () => { gbHold = true; };
+const gbRelease = () => { gbHold = false; gbPos = gbList.scrollTop; gbPhase = "down"; gbList.style.opacity = "1";
+                          gbWaitUntil = performance.now() + 2500; };
+gbList.addEventListener("pointerenter", gbGrab); gbList.addEventListener("pointerleave", gbRelease);
+gbList.addEventListener("touchstart", gbGrab, { passive: true }); gbList.addEventListener("touchend", gbRelease);
+gbList.addEventListener("wheel", () => { gbPos = gbList.scrollTop; }, { passive: true });
+
+// --- write dialog
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+document.getElementById("write").onclick = () => {
+  gbStatus.textContent = gbReady ? "" : "아직 DB가 연결되지 않았어요.";
+  gbName.value = lsGet("gb_name") || ""; modal.hidden = false; (gbName.value ? gbMsg : gbName).focus();
+};
+document.getElementById("gbCancel").onclick = () => { modal.hidden = true; };
+modal.addEventListener("click", e => { if (e.target === modal) modal.hidden = true; });
+
+gbForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const name = gbName.value.trim(), message = gbMsg.value.trim();
+  if (gbHp.value) { modal.hidden = true; return; }                                   // bot honeypot
+  if (!name || !message) { gbStatus.textContent = "이름과 메시지를 입력해주세요."; return; }
+  if (!gbReady) { gbStatus.textContent = "아직 DB가 연결되지 않았어요."; return; }
+  const wait = GB_COOLDOWN - (Date.now() - Number(lsGet("gb_last") || 0)) / 1000;
+  if (wait > 0) { gbStatus.textContent = `${Math.ceil(wait)}초 뒤에 다시 남길 수 있어요.`; return; }
+  gbSend.disabled = true; gbStatus.textContent = "저장 중…";
+  try {
+    const [row] = await gbApi(GB_TABLE, { method: "POST", headers: { Prefer: "return=representation" },
+                                          body: JSON.stringify({ name, message }) });
+    lsSet("gb_last", String(Date.now())); lsSet("gb_name", name);
+    gbRows.unshift(row); gbSig = gbRows.length + ":" + row.id; gbRender();
+    gbPos = 0; gbList.scrollTop = 0; gbPhase = "down"; gbWaitUntil = performance.now() + 4000;
+    gbMsg.value = ""; modal.hidden = true;
+  } catch (err) {
+    gbStatus.textContent = "저장에 실패했어요. 잠시 뒤 다시 시도해주세요.";
+  } finally { gbSend.disabled = false; }
+});
+
+gbLoad();
+setInterval(gbLoad, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) gbLoad(); });
+requestAnimationFrame(gbScroll);
 </script>
 </body>
 </html>
