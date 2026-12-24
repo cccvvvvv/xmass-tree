@@ -1,4 +1,4 @@
-# 🎄 X-MASS tree
+# 🎄 X-MASS Tree
 
 > A cozy, spinning **ASCII Christmas tree** that lives in your browser ✨ <br>
 > Made of ~300,000 tiny points and a whole lot of `% * + = @` characters.
