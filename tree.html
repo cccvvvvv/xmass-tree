@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ASCII Christmas Tree</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #060814; overflow: hidden; }
+  canvas { display: block; touch-action: none; }
+  .hud { position: fixed; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+         color: #5f6478; pointer-events: none; white-space: pre; }
+  .hud b { color: #9aa0b8; font-weight: normal; }
+  #hud { left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
+  #clock { right: 12px; top: calc(10px + env(safe-area-inset-top)); color: #c84646; }
+  #fps { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); text-align: right; }
+  #replay { position: fixed; right: 12px; bottom: calc(52px + env(safe-area-inset-bottom));
+            font: 12px ui-monospace, Menlo, Consolas, monospace; color: #9aa0b8;
+            background: rgba(20,24,40,.6); border: 1px solid #2a3048; border-radius: 6px;
+            padding: 6px 10px; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud" id="hud"></div>
+<div class="hud" id="clock"></div>
+<div class="hud" id="fps"></div>
+<button id="replay">replay</button>
+<script>
+"use strict";
+// ---------------------------------------------------------------- constants
+const TAU = Math.PI * 2, Y0 = 0.42, Y1 = 2.55, STAR_Y = Y1 + 0.30;
+const NEEDLE = 0, TRUNK = 1, GARLAND = 2, ORNAMENT = 3, LIGHT = 4, GIFT = 5;
+const CAM_D = 6.2, CAM_Y = 1.05, SPEED = 18;            // deg / s -> one turn per 20 s
+const norm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0]/l, v[1]/l, v[2]/l]; };
+const LD = norm3([-0.55, 0.65, -0.55]);
+const HV = norm3([LD[0], LD[1], LD[2] - 1]);
+const BIAS = [0, 0, 0.02, 0, 0.06, 0];
+
+// ---------------------------------------------------------------- rng
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0;
+  let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+let R = mulberry32(7);
+const rnd = () => R();
+const uni = (a, b) => a + (b - a) * R();
+const gauss = (m = 0, s = 1) => m + s * Math.sqrt(-2 * Math.log(R() + 1e-12)) * Math.cos(TAU * R());
+
+const envelope = y => { const f = Math.min(1, Math.max(0, (y - Y0) / (Y1 - Y0)));
+  return 0.03 + 0.84 * Math.pow(1 - f, 1.08); };
+
+function fib(n) {
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const i = k + 0.5, y = 1 - 2 * i / n, r = Math.sqrt(1 - y * y), th = Math.PI * (3 - Math.sqrt(5)) * i;
+    out.push([r * Math.cos(th), y, r * Math.sin(th)]);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- parts
+const A = { P: [], N: [], C: [], K: [], T: [], PH: [], SH: [] };
+function add(p, n, c, kind, t0, ph = 0, sh = 0) {
+  const nn = norm3(n);
+  A.P.push(p[0], p[1], p[2]); A.N.push(nn[0], nn[1], nn[2]); A.C.push(c[0], c[1], c[2]);
+  A.K.push(kind); A.T.push(t0); A.PH.push(ph); A.SH.push(sh);
+}
+
+function build(density) {
+  R = mulberry32(7);
+  const tips = [];
+  // --- needles: whorls of drooping branches
+  const NT = 24;
+  for (let i = 0; i < NT; i++) {
+    const y = Y0 + (Y1 - 0.04 - Y0) * i / (NT - 1);
+    const f = (y - Y0) / (Y1 - Y0), Rr = envelope(y), nb = Math.floor(7 + 11 * (1 - f));
+    for (let b = 0; b < nb; b++) {
+      const a = TAU * b / nb + i * 0.618 * TAU + gauss(0, 0.12);
+      const L = Rr * uni(0.82, 1.06);
+      const n = Math.max(Math.floor((250 + 1400 * L) * density), 12);
+      const dx = Math.cos(a), dz = Math.sin(a), sx = -dz, sz = dx;
+      for (let j = 0; j < n; j++) {
+        const s = Math.pow(rnd(), 0.65);
+        const spread = (0.035 + 0.11 * s) * gauss();
+        const yy = y + 0.07 * s * L - 0.22 * (s * L) ** 2 + 0.03 * gauss();
+        const p = [dx * L * s + sx * spread, yy, dz * L * s + sz * spread];
+        const nr = [dx * 0.75 + gauss(0, .35), 0.55 + gauss(0, .35), dz * 0.75 + gauss(0, .35)];
+        const ao = 0.35 + 0.65 * Math.pow(s, 1.3);           // inner needles sit in shadow
+        const tone = ao * uni(0.75, 1.1);
+        const t0 = 1.3 + 5.0 * f + 0.45 * s;
+        if (s > 0.45 && rnd() < 0.05 * s)                     // snow on outer tips
+          add(p, [0, 1, 0], [0.92, 0.95, 1.0], NEEDLE, t0, uni(0, TAU), 0.6);
+        else
+          add(p, nr, [(0.07 + 0.10 * s) * tone, (0.30 + 0.22 * s) * tone, (0.13 + 0.08 * s) * tone], NEEDLE, t0);
+      }
+      tips.push({ p: [dx * L * 0.93, y + 0.07 * L - 0.22 * L * L, dz * L * 0.93], f });
+    }
+  }
+  // --- trunk
+  for (let ai = 0; ai < 64; ai++) for (let hi = 0; hi < 50; hi++) {
+    const h = -0.05 + 0.65 * hi / 49, a = TAU * ai / 63, bark = 0.75 + 0.25 * Math.sin(h * 90 + a * 3);
+    add([0.085 * Math.cos(a), h, 0.085 * Math.sin(a)], [Math.cos(a), 0, Math.sin(a)],
+        [0.42 * bark, 0.26 * bark, 0.14 * bark], TRUNK, 0.6 + h);
+  }
+  // --- the tinsel garland: a drooping gold spiral
+  const NG = 2600, turns = 3.6;
+  for (let k = 0; k < NG; k++) {
+    const u = k / (NG - 1), yg = Y0 + 0.15 + (Y1 - Y0 - 0.45) * u;
+    const ag = TAU * turns * u + 0.9, swag = -0.06 * Math.abs(Math.sin(ag * 2.5));
+    const rg = envelope(yg) * 1.0 + 0.02;
+    for (let c = 0; c < 5; c++) {
+      const o = [gauss(0, .018), gauss(0, .018), gauss(0, .018)];
+      add([rg * Math.cos(ag) + o[0], yg + swag + o[1], rg * Math.sin(ag) + o[2]],
+          [Math.cos(ag) + 8 * o[0], 0.2 + 8 * o[1], Math.sin(ag) + 8 * o[2]],
+          [1.0, 0.76, 0.25], GARLAND, 5.2 + 1.3 * u, uni(0, TAU), 0.7);
+    }
+  }
+  // --- tree skirt: snowy disc around the trunk
+  for (let k = 0, m = Math.floor(9000 * density); k < m; k++) {
+    const rs = Math.sqrt(uni(0.01, 1.0)), a = uni(0, TAU);
+    add([rs * Math.cos(a), 0.015 + 0.025 * Math.sin(a * 9) * rs, rs * Math.sin(a)],
+        [gauss(0, .4), 1 + gauss(0, .4), gauss(0, .4)], [0.92, 0.94, 0.98], NEEDLE, 0.7 + 0.4 * rs);
+  }
+  // --- ornaments
+  const cand = tips.filter(t => t.f < 0.88);
+  for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
+  const pal = [[0.92, 0.08, 0.10], [1.0, 0.72, 0.18], [0.92, 0.08, 0.10], [0.75, 0.80, 0.92]];
+  for (const tp of cand.slice(0, 46)) {
+    const c = [tp.p[0] * 1.02, tp.p[1] - 0.07, tp.p[2] * 1.02];
+    const rad = uni(0.06, 0.095), col = pal[Math.floor(rnd() * 4)], t0 = 6.0 + uni(0, 1.6);
+    for (const v of fib(Math.floor(110 * Math.pow(rad / 0.06, 2) * density)))
+      add([c[0] + v[0] * rad, c[1] + v[1] * rad, c[2] + v[2] * rad], v, col, ORNAMENT, t0, 0, 0.9);
+  }
+  // --- lights (170, area-weighted)
+  let nl = 0;
+  while (nl < 170) {
+    const y = uni(Y0 + 0.05, Y1 - 0.05);
+    if (rnd() >= envelope(y) / 0.87) continue;
+    const a = uni(0, TAU), r = envelope(y) * uni(0.92, 1.06);
+    const col = rnd() < 0.15 ? [1.0, 0.93, 0.78] : [1.0, 0.80, 0.40];
+    add([r * Math.cos(a), y - 0.03, r * Math.sin(a)], [Math.cos(a), 0, Math.sin(a)], col, LIGHT,
+        8.0 + 0.9 * rnd(), uni(0, TAU), 1.0);
+    nl++;
+  }
+  // --- gifts
+  const gifts = [[0.5, 1.05, 0.40, 0.32, 0.36, [0.85, 0.12, 0.12], [1.0, 0.8, 0.3]],
+                 [2.1, 1.00, 0.34, 0.26, 0.32, [0.15, 0.30, 0.85], [0.9, 0.9, 0.95]],
+                 [3.5, 1.10, 0.30, 0.40, 0.30, [0.95, 0.75, 0.20], [0.85, 0.12, 0.12]],
+                 [5.0, 0.98, 0.44, 0.22, 0.38, [0.12, 0.50, 0.25], [0.90, 0.15, 0.15]]];
+  gifts.forEach(([a, dist, w, h, d, col, rib], k) => box(dist * Math.cos(a), dist * Math.sin(a), a * 1.7, w, h, d, col, rib, 7.2 + 0.25 * k));
+}
+
+function box(cx, cz, yaw, w, h, d, col, rib, t0, step = 0.02) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), rw = 0.12;
+  const put = (x, y, z, nx, ny, nz, cc) =>
+    add([x * c - z * s + cx, y, x * s + z * c + cz], [nx * c - nz * s, ny, nx * s + nz * c], cc, GIFT, t0, 0, 0.3);
+  const rng = len => { const o = []; for (let v = -len / 2; v <= len / 2 + 1e-9; v += step) o.push(v); return o; };
+  for (const u of rng(w)) for (const v of rng(d))
+    put(u, h, v, 0, 1, 0, (Math.abs(u) < rw * w || Math.abs(v) < rw * d) ? rib : col);
+  for (const sg of [-1, 1]) {
+    for (const u of rng(d)) for (const v of rng(h)) put(sg * w / 2, v + h / 2, u, sg, 0, 0, Math.abs(u) < rw * d ? rib : col);
+    for (const u of rng(w)) for (const v of rng(h)) put(u, v + h / 2, sg * d / 2, 0, 0, sg, Math.abs(u) < rw * w ? rib : col);
+  }
+  for (const v of fib(70)) put(v[0] * 0.06, h + 0.03 + v[1] * 0.035, v[2] * 0.06, v[0], v[1], v[2], rib);
+}
+
+build(1.0);
+const NPTS = A.K.length;
+const P = Float32Array.from(A.P), Nn = Float32Array.from(A.N), C = Float32Array.from(A.C);
+const K = Uint8Array.from(A.K), T = Float32Array.from(A.T), PH = Float32Array.from(A.PH), SH = Float32Array.from(A.SH);
+const TOTAL_LIGHTS = A.K.filter(k => k === LIGHT).length;
+const LIGHT_T = A.T.filter((_, i) => A.K[i] === LIGHT);
+
+// ---------------------------------------------------------------- layout
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+const glowCv = document.createElement("canvas"), gctx = glowCv.getContext("2d");
+let W, H, Hh, fs, cw, lh, fx, fy, cx, cy, dpr;
+let ch, cr, cg, cb, er, eg, eb, zbuf, win, stars, snow, floorCh, floorBr, floorNear, glowImg, tmpR, tmpG, tmpB;
+const FONT = '"DejaVu Sans Mono", ui-monospace, Menlo, Consolas, monospace';
+const CODE = s => s.charCodeAt(0);
+
+function layout() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const vw = innerWidth, vh = innerHeight;
+  fs = Math.max(5, Math.min(14, Math.min(vh / 108, vw / 72)));
+  ctx.font = `${fs}px ${FONT}`;
+  cw = ctx.measureText("M").width; lh = fs * 1.12;
+  W = Math.floor(vw / cw); H = Math.floor(vh / lh); Hh = H;
+  cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
+  cv.style.width = vw + "px"; cv.style.height = vh + "px";
+  const aspect = lh / cw;
+  const sceneH = H * 0.86;
+  fy = 0.40 * sceneH * CAM_D / 1.55; fx = fy * aspect;
+  const fxMax = 0.49 * W * CAM_D / 1.38;
+  if (fx > fxMax) { fx = fxMax; fy = fx / aspect; }
+  cx = W / 2;
+  // put the tree base at ~80% of the screen height (keeps it big on portrait phones)
+  cy = Math.min(0.80 * H - fy * CAM_Y / CAM_D, 0.47 * sceneH + fy * (1.45 - CAM_Y) / CAM_D + 0.12 * H);
+  const n = W * H;
+  ch = new Uint8Array(n); cr = new Float32Array(n); cg = new Float32Array(n); cb = new Float32Array(n);
+  er = new Float32Array(n); eg = new Float32Array(n); eb = new Float32Array(n);
+  tmpR = new Float32Array(n); tmpG = new Float32Array(n); tmpB = new Float32Array(n);
+  zbuf = new Float32Array(n); win = new Int32Array(n);
+  glowCv.width = W; glowCv.height = H; glowImg = gctx.createImageData(W, H);
+  // stars + snow
+  const r2 = mulberry32(8);
+  stars = []; for (let i = 0; i < W * H * 0.018; i++) stars.push([Math.floor(r2() * H), Math.floor(r2() * W), r2() * TAU, r2()]);
+  snow = []; for (let i = 0; i < W * H * 0.006 + 20; i++) snow.push([r2(), r2(), 0.03 + 0.06 * r2(), r2() * TAU]);
+  // floor: perspective stripes
+  floorCh = new Uint8Array(n); floorBr = new Float32Array(n); floorNear = new Float32Array(n);
+  const ra = " .:::=", rb = " .--=+";
+  for (let r = 0; r < H; r++) {
+    const dr = r - cy; if (dr <= 0.5) continue;
+    const z = fy * CAM_Y / dr;
+    for (let c = 0; c < W; c++) {
+      const xw = (c - cx) * z / fx, i = r * W + c;
+      const br = Math.exp(-((xw / 2.6) ** 2)) * Math.min(1, Math.max(0, 1.5 - z / (CAM_D * 2.2)));
+      floorBr[i] = br;
+      floorNear[i] = Math.exp(-((xw / 1.3) ** 2) - ((z - CAM_D) / 1.4) ** 2);
+      const ramp = (r % 2) ? rb : ra;
+      floorCh[i] = CODE(ramp[Math.min(5, Math.floor(br * 5.4))]);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- render
+const RAMP_N = ".:-=+*%%", RAMP_O = "-=*%##", RAMP_G = ".-~+**";
+const SP = 32;
+function setCell(i, code, r, g, b) { ch[i] = code; cr[i] = r; cg[i] = g; cb[i] = b; }
+function emit(i, r, g, b) { er[i] += r; eg[i] += g; eb[i] += b; }
+
+function render(t, spinDeg) {
+  ch.fill(SP); er.fill(0); eg.fill(0); eb.fill(0);
+  const lightsOn = Math.min(1, Math.max(0, (t - 8.0) / 1.0));
+  // stars
+  for (const [r, c, ph, big] of stars) {
+    const b = 0.35 + 0.35 * Math.sin(t * 1.3 + ph);
+    setCell(r * W + c, big > 0.93 ? 42 : 46, 0.62 * b, 0.66 * b, 0.82 * b);
+  }
+  // snow
+  for (const s of snow) {
+    const y = (s[1] + t * s[2]) % 1, x = ((s[0] + 0.015 * Math.sin(t * 0.8 + s[3])) % 1 + 1) % 1;
+    setCell(Math.floor(y * H) * W + Math.floor(x * W), s[2] > 0.075 ? 42 : 46, 0.85, 0.88, 0.95);
+  }
+  // floor
+  for (let i = 0; i < W * H; i++) {
+    const fc = floorCh[i]; if (fc === SP || fc === 0) continue;
+    const b = floorBr[i] * 0.55, nr = floorNear[i] * lightsOn * 0.5;
+    setCell(i, fc, 0.40 * b + 0.55 * nr, 0.44 * b + 0.40 * nr, 0.56 * b + 0.15 * nr);
+  }
+  // tree: z-buffer
+  zbuf.fill(1e9); win.fill(-1);
+  const th = spinDeg * Math.PI / 180, co = Math.cos(th), si = Math.sin(th);
+  for (let i = 0; i < NPTS; i++) {
+    if (T[i] > t) continue;
+    const px = P[3 * i], py = P[3 * i + 1], pz = P[3 * i + 2];
+    const x = px * co + pz * si, z = -px * si + pz * co + CAM_D;
+    const c = Math.round(cx + fx * x / z), r = Math.round(cy - fy * (py - CAM_Y) / z);
+    if (c < 0 || c >= W || r < 0 || r >= H) continue;
+    const cell = r * W + c, d = z - BIAS[K[i]];
+    if (d < zbuf[cell]) { zbuf[cell] = d; win[cell] = i; }
+  }
+  // tree: shade winners
+  for (let cell = 0; cell < W * H; cell++) {
+    const i = win[cell]; if (i < 0) continue;
+    const k = K[i];
+    const n0 = Nn[3 * i], n1 = Nn[3 * i + 1], n2 = Nn[3 * i + 2];
+    const nx = n0 * co + n2 * si, nz = -n0 * si + n2 * co, ny = n1;
+    const diff = Math.max(0, nx * LD[0] + ny * LD[1] + nz * LD[2]);
+    const facing = Math.max(0, -nz);
+    const ph = PH[i], sh = SH[i];
+    let lum, code, blink = 0;
+    const L = l => Math.min(0.999, Math.max(0, l));
+    if (k === NEEDLE) {
+      lum = 0.15 + 0.55 * diff + 0.30 * facing + sh * Math.pow(Math.max(0, Math.sin(t * 3 + ph)), 6);
+      code = CODE(RAMP_N[Math.floor(L(lum) * RAMP_N.length)]);
+    } else if (k === TRUNK || k === GIFT) {
+      lum = 0.18 + 0.82 * diff; code = CODE(RAMP_O[Math.floor(L(lum) * RAMP_O.length)]);
+    } else if (k === ORNAMENT) {
+      const spec = Math.pow(Math.max(0, nx * HV[0] + ny * HV[1] + nz * HV[2]), 28);
+      lum = 0.2 + 0.6 * diff + 1.2 * spec;
+      code = lum > 1.0 ? 64 : CODE(RAMP_O[Math.floor(L(lum) * RAMP_O.length)]);
+    } else if (k === GARLAND) {
+      lum = 0.25 + 0.35 * diff + 0.6 * Math.pow(Math.max(0, Math.sin(t * 5 + ph * 3)), 10);
+      code = CODE(RAMP_G[Math.floor(L(lum) * RAMP_G.length)]);
+    } else { // LIGHT
+      const tw = 0.5 + 0.5 * Math.sin(t * (1.6 + 0.5 * Math.sin(ph * 7)) + ph);
+      blink = 0.30 + 0.70 * tw * tw; lum = blink;
+      code = blink > 0.75 ? 64 : blink > 0.45 ? 111 : 46;
+    }
+    const bc = 3 * i;
+    let m = 0.25 + 0.95 * Math.min(1.3, Math.max(0, lum));
+    if (k === LIGHT) m = 0.45 + 0.85 * blink;
+    else if (k === NEEDLE) m = 0.55 + 1.05 * Math.min(1.3, Math.max(0, lum));
+    let r = C[bc] * m, g = C[bc + 1] * m, b = C[bc + 2] * m;
+    // growth flash: white-hot on spawn, cools down
+    let heat = Math.min(1, Math.max(0, 1 - (t - T[i]) / 0.7)); heat *= heat;
+    r = r * (1 - heat) + heat; g = g * (1 - heat) + heat; b = b * (1 - heat) + heat;
+    if (heat > 0.35) code = 64;
+    setCell(cell, code, r, g, b);
+    // emissive contribution for bloom
+    if (k === LIGHT) emit(cell, r * 0.9, g * 0.8, b * 0.6);
+    else if (k === GARLAND && lum > 0.9) emit(cell, r * 0.5, g * 0.5, b * 0.5);
+    else if (k === ORNAMENT && lum > 1.0) emit(cell, r * 0.25, g * 0.25, b * 0.25);
+    else emit(cell, r * 0.07, g * 0.07, b * 0.07);
+    if (heat > 0) emit(cell, heat * 0.22, heat * 0.22, heat * 0.26);
+  }
+  if (t >= 8.4) drawStar(t);
+}
+
+function drawStar(t) {
+  const r0 = Math.round(cy - fy * (STAR_Y - CAM_Y) / CAM_D), c0 = Math.round(cx);
+  const fade = Math.min(1, (t - 8.4) / 0.6), flash = Math.max(0, 1 - (t - 8.4) / 0.8);
+  const gold = [1.0, 0.86, 0.42];
+  const sc = Math.max(1, Math.round(H / 60));                       // scale with resolution
+  const ln = (3 + Math.floor(1.5 + 1.5 * Math.sin(t * 2.0))) * sc;
+  const put = (r, c, chr, k, glow) => {
+    if (r < 0 || r >= H || c < 0 || c >= W) return;
+    const i = r * W + c;
+    setCell(i, CODE(chr), gold[0] * k, gold[1] * k, gold[2] * k);
+    emit(i, gold[0] * k * glow, gold[1] * k * glow, gold[2] * k * glow);
+  };
+  for (let i = 2 * sc; i < ln + 2 * sc; i++) {
+    const dim = 0.65 * fade * (1 - i / (ln + 3 * sc));
+    put(r0 - i, c0, "|", dim, 0.6); put(r0 + i, c0, "|", dim * 0.5, 0.3);
+    put(r0 - i, c0 - i, "\\", dim * 0.8, 0.4); put(r0 - i, c0 + i, "/", dim * 0.8, 0.4);
+  }
+  for (let i = 3 * sc; i < 3 * sc + 2 * ln + 2; i++) {
+    const dim = 0.65 * fade * (1 - i / (3 * sc + 2 * ln + 4));
+    put(r0, c0 - i, "-", dim, 0.4); put(r0, c0 + i, "-", dim, 0.4);
+  }
+  const core = fade + flash * 0.5;
+  // filled star block, scaled
+  for (let j = 1; j <= sc; j++) for (let dc = -(sc - j); dc <= sc - j; dc++) put(r0 - j, c0 + dc, "#", core, 0.45);
+  for (let dc = -2 * sc; dc <= 2 * sc; dc++) put(r0, c0 + dc, "#", core, 0.45);
+  for (let j = 1; j <= sc; j++) for (let dc = -(sc - j + 1); dc <= sc - j + 1; dc++) put(r0 + j, c0 + dc, "#", core * 0.9, 0.4);
+  put(r0 + sc + 1, c0 - 1, "/", core * 0.6, 0.5); put(r0 + sc + 1, c0 + 1, "\\", core * 0.6, 0.5);
+}
+
+function blurGlow() {
+  // separable blur at cell resolution -> upscaled, additive
+  const kh = [1, 0.8, 0.55, 0.32, 0.16, 0.06], kv = [1, 0.65, 0.3, 0.1];
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    let a = 0, b = 0, d = 0;
+    for (let o = -5; o <= 5; o++) { const cc = c + o; if (cc < 0 || cc >= W) continue;
+      const w = kh[Math.abs(o)], j = r * W + cc; a += er[j] * w; b += eg[j] * w; d += eb[j] * w; }
+    const i = r * W + c; tmpR[i] = a; tmpG[i] = b; tmpB[i] = d;
+  }
+  const px = glowImg.data;
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    let a = 0, b = 0, d = 0;
+    for (let o = -3; o <= 3; o++) { const rr = r + o; if (rr < 0 || rr >= H) continue;
+      const w = kv[Math.abs(o)], j = rr * W + c; a += tmpR[j] * w; b += tmpG[j] * w; d += tmpB[j] * w; }
+    const q = 4 * (r * W + c), g = 255 * 0.32;
+    px[q] = Math.min(255, a * g); px[q + 1] = Math.min(255, b * g); px[q + 2] = Math.min(255, d * g); px[q + 3] = 255;
+  }
+  gctx.putImageData(glowImg, 0, 0);
+}
+
+// group cells by quantised colour so fillStyle changes stay cheap
+const buckets = new Int32Array(4096 + 1);
+let order = new Int32Array(0), keys = new Uint16Array(0);
+function draw() {
+  const n = W * H;
+  if (order.length !== n) { order = new Int32Array(n); keys = new Uint16Array(n); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#060814"; ctx.fillRect(0, 0, innerWidth, innerHeight);
+  // glow underneath + on top (lighter)
+  blurGlow();
+  ctx.imageSmoothingEnabled = true;
+  ctx.globalCompositeOperation = "lighter";
+  ctx.drawImage(glowCv, 0, 0, W, H, cw * 0.5 - cw / 2, lh * 0.5 - lh / 2, W * cw, H * lh);
+  ctx.globalCompositeOperation = "source-over";
+  buckets.fill(0);
+  for (let i = 0; i < n; i++) {
+    if (ch[i] === SP) continue;
+    const k = (Math.min(15, cr[i] * 16 | 0) << 8) | (Math.min(15, cg[i] * 16 | 0) << 4) | Math.min(15, cb[i] * 16 | 0);
+    keys[i] = k; buckets[k + 1]++;
+  }
+  for (let k = 0; k < 4096; k++) buckets[k + 1] += buckets[k];
+  const start = buckets.slice();
+  let cnt = 0;
+  for (let i = 0; i < n; i++) if (ch[i] !== SP) { order[start[keys[i]]++] = i; cnt++; }
+  ctx.font = `${fs}px ${FONT}`; ctx.textBaseline = "top";
+  let last = -1;
+  for (let j = 0; j < cnt; j++) {
+    const i = order[j], k = keys[i];
+    if (k !== last) {
+      last = k;
+      ctx.fillStyle = `rgb(${((k >> 8) & 15) * 17},${((k >> 4) & 15) * 17},${(k & 15) * 17})`;
+    }
+    ctx.fillText(String.fromCharCode(ch[i]), (i % W) * cw, ((i / W) | 0) * lh);
+  }
+  return cnt;
+}
+
+// ---------------------------------------------------------------- loop / input
+const hud = document.getElementById("hud"), clock = document.getElementById("clock"), fpsEl = document.getElementById("fps");
+let t0 = performance.now(), paused = false, pauseAt = 0;
+let dragOff = 0, vel = 0, dragging = false, lastX = 0, lastMove = 0;
+let fps = 60, lastFrame = performance.now();
+
+cv.addEventListener("pointerdown", e => { dragging = true; lastX = e.clientX; vel = 0; lastMove = performance.now(); cv.setPointerCapture(e.pointerId); });
+cv.addEventListener("pointermove", e => { if (!dragging) return;
+  const now = performance.now(), dx = e.clientX - lastX; lastX = e.clientX;
+  const dd = dx * 0.5; dragOff += dd; vel = dd / Math.max(1, now - lastMove) * 16; lastMove = now; });
+const endDrag = () => { dragging = false; };
+cv.addEventListener("pointerup", endDrag); cv.addEventListener("pointercancel", endDrag);
+document.getElementById("replay").onclick = () => { t0 = performance.now(); dragOff = 0; vel = 0; paused = false; };
+addEventListener("keydown", e => {
+  if (e.code === "Space") { paused = !paused; if (paused) pauseAt = performance.now(); else t0 += performance.now() - pauseAt; }
+  if (e.key === "r") document.getElementById("replay").onclick();
+});
+addEventListener("resize", layout);
+
+function tick(now) {
+  const t = ((paused ? pauseAt : now) - t0) / 1000;
+  if (!dragging) { dragOff += vel; vel *= 0.95; }
+  const spin = t * SPEED + dragOff;
+  render(t, spin);
+  const letters = draw();
+  const lights = LIGHT_T.filter(x => x <= t).length;
+  const dt = now - lastFrame; lastFrame = now; if (dt > 0) fps = fps * 0.92 + 0.08 * 1000 / dt;
+  const deg = ((spin % 360) + 360) % 360;
+  hud.innerHTML = `agac.js · ASCII Christmas Tree · 2026\n` +
+    `rotation <b>${deg.toFixed(2).padStart(6, "0")}°</b>    lights <b>${String(lights).padStart(3, " ")}</b>\n` +
+    `letters <b>${letters.toLocaleString("en-US")}</b>`;
+  clock.textContent = `t ${t.toFixed(1).padStart(4, "0")}`;
+  fpsEl.textContent = `running ${fps.toFixed(0)} fps\ndrag to spin`;
+  requestAnimationFrame(tick);
+}
+layout();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
