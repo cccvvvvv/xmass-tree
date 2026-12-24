@@ -57,8 +57,9 @@ The guestbook stores messages in a free [Supabase](https://supabase.com) Postgre
    const SUPABASE_URL = "https://<project-id>.supabase.co";
    const SUPABASE_ANON_KEY = "sb_publishable_...";
    ```
-   The publishable key is safe to commit 🔓. Row Level Security only lets visitors **read** and **add** messages, never edit or delete them. ⚠️ Never put a `secret` or `service_role` key here!
-4. 🧹 Remove unwanted messages any time from **Table Editor → guestbook**
+   The publishable key is safe to commit 🔓. Row Level Security only lets visitors **read** and **add** messages, never edit or delete them. <br>
+    **⚠️ Never put a `secret` or `service_role` key here!**
+5. 🧹 Remove unwanted messages any time from **Table Editor → guestbook**
 
 ## ⚙️ Little knobs to tweak
 
