@@ -13,7 +13,7 @@
   #hud { left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
   #clock { right: 12px; top: calc(10px + env(safe-area-inset-top)); color: #c84646; }
   #fps { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); text-align: right; }
-  #replay { position: fixed; right: 12px; bottom: calc(52px + env(safe-area-inset-bottom));
+  #replay { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
             font: 12px ui-monospace, Menlo, Consolas, monospace; color: #9aa0b8;
             background: rgba(20,24,40,.6); border: 1px solid #2a3048; border-radius: 6px;
             padding: 6px 10px; cursor: pointer; }
@@ -21,9 +21,6 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div class="hud" id="hud"></div>
-<div class="hud" id="clock"></div>
-<div class="hud" id="fps"></div>
 <button id="replay">replay</button>
 <script>
 "use strict";
@@ -247,6 +244,7 @@ function render(t, spinDeg) {
     const b = floorBr[i] * 0.55, nr = floorNear[i] * lightsOn * 0.5;
     setCell(i, fc, 0.40 * b + 0.55 * nr, 0.44 * b + 0.40 * nr, 0.56 * b + 0.15 * nr);
   }
+  drawSleigh(t);
   // tree: z-buffer
   zbuf.fill(1e9); win.fill(-1);
   const th = spinDeg * Math.PI / 180, co = Math.cos(th), si = Math.sin(th);
@@ -305,6 +303,67 @@ function render(t, spinDeg) {
     if (heat > 0) emit(cell, heat * 0.22, heat * 0.22, heat * 0.26);
   }
   if (t >= 8.4) drawStar(t);
+}
+
+// ---------------------------------------------------------------- sleigh team
+// ASCII sprites (facing left) + colour masks of the same shape; spaces are transparent.
+const PAL = { r: [0.92, 0.14, 0.14], w: [0.96, 0.96, 1.0], k: [1.0, 0.78, 0.62], d: [0.60, 0.44, 0.34],
+              g: [1.0, 0.78, 0.30], b: [0.88, 0.62, 0.40], t: [1.0, 0.90, 0.70] };
+const DEER = {
+  lines: [" \\Y/     ", "<o )____ ", "   (____)'", null],
+  mask:  [" ttt     ", "dbbbbbbb ", "   bbbbbbw", null],
+  legs:  [["   /|  |\\ ", "   dd  dd "], ["   |\\  /| ", "   dd  dd "]],
+};
+const SLEIGH = {
+  lines: ["          .--.*", "         (____)", "         (o o) ", " _      _(~~~)_", "( \\____/#######|", " \\_____________/", "  `-----------' "],
+  mask:  ["          rrrrw", "         wwwwww", "         kd dk ", " g      gkwwwkg", "g ggggggrrrrrrrg", " ggggggggggggggg", "  ggggggggggggg "],
+};
+const SLEIGH_T0 = 10.0, SLEIGH_PERIOD = 17.0, SLEIGH_DUR = 10.0;
+
+function drawSleigh(t) {
+  if (t < SLEIGH_T0) return;
+  const pass = Math.floor((t - SLEIGH_T0) / SLEIGH_PERIOD);
+  const u = ((t - SLEIGH_T0) % SLEIGH_PERIOD) / SLEIGH_DUR;
+  if (u > 1) return;
+  const nDeer = W >= 110 ? 4 : W >= 80 ? 3 : 2, gap = 11;
+  const sx = nDeer * gap + 3;                               // sleigh column offset
+  const total = sx + 16;
+  const x0 = Math.round(W + 4 - u * (W + total + 30));      // right -> left
+  // fly behind the upper half of the tree, a gentle arc + bob; alternate altitude per pass
+  const alt = pass % 2 ? 2.15 : 1.85;
+  const base = cy - fy * (alt - CAM_Y) / CAM_D;
+  const row0 = Math.round(base - 0.06 * H * Math.sin(Math.PI * u) + 0.8 * Math.sin(t * 2.6));
+  const put = (r, c, chr, key, k = 1, glow = 0.12) => {
+    if (chr === " " || r < 0 || r >= H || c < 0 || c >= W) return;
+    const col = PAL[key] || PAL.g, i = r * W + c;
+    setCell(i, CODE(chr), col[0] * k, col[1] * k, col[2] * k);
+    emit(i, col[0] * k * glow, col[1] * k * glow, col[2] * k * glow);
+  };
+  const sprite = (sp, r, c) => sp.lines.forEach((ln, y) => {
+    if (!ln) return;
+    for (let x = 0; x < ln.length; x++) put(r + y, c + x, ln[x], sp.mask[y][x]);
+  });
+  // magic dust trail behind the sleigh
+  for (let j = 1; j <= 34; j++) {
+    const age = j / 34, h = Math.sin(j * 12.9898 + pass * 78.233) * 43758.5453 % 1;
+    const c = x0 + total - 1 + Math.round(j * 1.4);
+    const r = row0 + 5 + Math.round(1.6 * Math.sin(j * 0.7 + t * 4) * age + h * 2);
+    const tw = 0.5 + 0.5 * Math.sin(t * 9 + j * 1.7);
+    put(r, c, age < 0.3 ? "*" : age < 0.65 ? "+" : ".", "g", (1 - age) * (0.5 + 0.5 * tw), 0.5);
+  }
+  // reins
+  for (let i = 0; i < nDeer; i++) {
+    const from = i * gap + 9, to = i === nDeer - 1 ? x0 + sx + 1 : x0 + (i + 1) * gap;
+    for (let c = x0 + from; c < to; c++) put(row0 + 1, c, "-", "g", 0.7);
+  }
+  // reindeer (legs gallop, each a little out of phase)
+  for (let i = 0; i < nDeer; i++) {
+    const c = x0 + i * gap, r = row0 + Math.round(0.6 * Math.sin(t * 5 - i * 0.9));
+    sprite(DEER, r, c);
+    const [legs, lmask] = DEER.legs[(Math.floor(t * 7) + i) % 2];
+    for (let x = 0; x < legs.length; x++) put(r + 3, c + x, legs[x], lmask[x]);
+  }
+  sprite(SLEIGH, row0 - 3, x0 + sx);
 }
 
 function drawStar(t) {
@@ -394,7 +453,6 @@ function draw() {
 }
 
 // ---------------------------------------------------------------- loop / input
-const hud = document.getElementById("hud"), clock = document.getElementById("clock"), fpsEl = document.getElementById("fps");
 let t0 = performance.now(), paused = false, pauseAt = 0;
 let dragOff = 0, vel = 0, dragging = false, lastX = 0, lastMove = 0;
 let fps = 60, lastFrame = performance.now();
@@ -417,15 +475,7 @@ function tick(now) {
   if (!dragging) { dragOff += vel; vel *= 0.95; }
   const spin = t * SPEED + dragOff;
   render(t, spin);
-  const letters = draw();
-  const lights = LIGHT_T.filter(x => x <= t).length;
-  const dt = now - lastFrame; lastFrame = now; if (dt > 0) fps = fps * 0.92 + 0.08 * 1000 / dt;
-  const deg = ((spin % 360) + 360) % 360;
-  hud.innerHTML = `agac.js · ASCII Christmas Tree · 2026\n` +
-    `rotation <b>${deg.toFixed(2).padStart(6, "0")}°</b>    lights <b>${String(lights).padStart(3, " ")}</b>\n` +
-    `letters <b>${letters.toLocaleString("en-US")}</b>`;
-  clock.textContent = `t ${t.toFixed(1).padStart(4, "0")}`;
-  fpsEl.textContent = `running ${fps.toFixed(0)} fps\ndrag to spin`;
+  draw();
   requestAnimationFrame(tick);
 }
 layout();
