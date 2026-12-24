@@ -7,12 +7,6 @@
 <style>
   html, body { margin: 0; height: 100%; background: #060814; overflow: hidden; }
   canvas { display: block; touch-action: none; }
-  .hud { position: fixed; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
-         color: #5f6478; pointer-events: none; white-space: pre; }
-  .hud b { color: #9aa0b8; font-weight: normal; }
-  #hud { left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
-  #clock { right: 12px; top: calc(10px + env(safe-area-inset-top)); color: #c84646; }
-  #fps { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); text-align: right; }
   .btn { font: 12px ui-monospace, Menlo, Consolas, "Apple SD Gothic Neo", "Malgun Gothic", monospace;
          color: #9aa0b8; background: rgba(20,24,40,.6); border: 1px solid #2a3048; border-radius: 6px;
          padding: 6px 10px; cursor: pointer; }
@@ -227,6 +221,7 @@ const LIGHT_T = A.T.filter((_, i) => A.K[i] === LIGHT);
 const cv = document.getElementById("c"), ctx = cv.getContext("2d");
 const glowCv = document.createElement("canvas"), gctx = glowCv.getContext("2d");
 let W, H, Hh, fs, cw, lh, fx, fy, cx, cy, dpr;
+let bgI, bgC, bgRGB, winList, chimList, snowFar, snowNear;
 let ch, cr, cg, cb, er, eg, eb, zbuf, win, stars, snow, floorCh, floorBr, floorNear, glowImg, tmpR, tmpG, tmpB;
 const FONT = '"DejaVu Sans Mono", ui-monospace, Menlo, Consolas, monospace';
 const CODE = s => s.charCodeAt(0);
@@ -258,6 +253,8 @@ function layout() {
   const r2 = mulberry32(8);
   stars = []; for (let i = 0; i < W * H * 0.018; i++) stars.push([Math.floor(r2() * H), Math.floor(r2() * W), r2() * TAU, r2()]);
   snow = []; for (let i = 0; i < W * H * 0.006 + 20; i++) snow.push([r2(), r2(), 0.03 + 0.06 * r2(), r2() * TAU]);
+  snowFar = []; for (let i = 0; i < W * H * 0.008; i++) snowFar.push([r2(), r2(), 0.012 + 0.013 * r2(), r2() * TAU]);
+  snowNear = []; for (let i = 0; i < W * H * 0.0010 + 6; i++) snowNear.push([r2(), r2(), 0.09 + 0.06 * r2(), r2() * TAU]);
   // floor: perspective stripes
   floorCh = new Uint8Array(n); floorBr = new Float32Array(n); floorNear = new Float32Array(n);
   const ra = " .:::=", rb = " .--=+";
@@ -273,6 +270,98 @@ function layout() {
       floorCh[i] = CODE(ramp[Math.min(5, Math.floor(br * 5.4))]);
     }
   }
+  buildBackdrop();
+}
+
+// ---------------------------------------------------------------- backdrop: mountains, pine forest, village
+const hash2 = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+const HOUSES = [
+  { lines: ["     ||    ", "   /     \\ ", "  /_______\\", "   |#   #| "],
+    mask:  ["     cc    ", "   wxxxxxw ", "  wwwwwwwww", "   d#xxx#d "], chim: [0, 5] },
+  { lines: ["   /\\  ", "  /__\\ ", "  |# | "],
+    mask:  ["   ww  ", "  wwww ", "  d#xd "], chim: null },
+];
+const BG_COL = { w: [0.62, 0.67, 0.80], d: [0.34, 0.25, 0.19], c: [0.30, 0.24, 0.22] };
+
+function buildBackdrop() {
+  const rr = mulberry32(11), hz = Math.floor(cy + 0.5);
+  const cells = new Map();
+  const set = (r, c, chr, col, k = 1) => {
+    if (r < 0 || r >= H || c < 0 || c >= W) return;
+    cells.set(r * W + c, [CODE(chr), col[0] * k, col[1] * k, col[2] * k]);   // " " = opaque blank (hides stars)
+  };
+  // --- two mountain ranges (far = taller/lighter, near = lower/darker)
+  const ridge = (x, layer) => layer === 0
+    ? H * (0.085 + 0.045 * Math.sin(x * 6.3 + 1.3) + 0.025 * Math.sin(x * 15.1 + 0.4) + 0.012 * Math.sin(x * 37 + 2))
+    : H * (0.040 + 0.022 * Math.sin(x * 9.7 + 2.1) + 0.014 * Math.sin(x * 23 + 1.0) + 0.006 * Math.sin(x * 61));
+  for (const layer of [0, 1]) {
+    const top = c => hz - Math.round(ridge(c / W, layer));
+    const snowC = layer ? [0.50, 0.56, 0.70] : [0.62, 0.68, 0.86];
+    const rockC = layer ? [0.16, 0.20, 0.30] : [0.24, 0.28, 0.40];
+    for (let c = 0; c < W; c++) {
+      const t0 = top(c), tl = top(c - 1), tr = top(c + 1);
+      for (let r = t0; r <= hz; r++) {
+        let chr = " ", col = rockC, k = 1;
+        if (r === t0) {
+          const d = tr - tl;
+          chr = d >= 1 ? "\\" : d <= -1 ? "/" : (t0 < tl && t0 < tr ? "^" : "-");
+          col = snowC; k = layer ? 0.55 : 0.7;
+        } else if (r - t0 <= (layer ? 1 : 2) && hash2(c, r) < 0.55) {
+          chr = hash2(c, r + 7) < 0.5 ? ":" : "."; col = snowC; k = 0.45;
+        } else if (hash2(c, r) < (layer ? 0.10 : 0.16)) {
+          chr = "."; k = 0.8;
+        }
+        set(r, c, chr, col, k);
+      }
+    }
+  }
+  // --- village clusters on both sides of the tree
+  const nH = W >= 160 ? 3 : 2, centres = [0.14, 0.86];
+  winList = []; chimList = [];
+  const villageSpan = [];
+  for (const f of centres) {
+    const types = Array.from({ length: nH }, (_, j) => (j + (f > 0.5 ? 1 : 0)) % 2);
+    const widths = types.map(ty => HOUSES[ty].lines[0].length);
+    let c0 = Math.round(f * W - (widths.reduce((a, b) => a + b, 0) + nH - 1) / 2);
+    villageSpan.push([c0, c0 + widths.reduce((a, b) => a + b, 0) + nH]);
+    types.forEach(ty => {
+      const hs = HOUSES[ty], r0 = hz - (hs.lines.length - 1);
+      hs.lines.forEach((ln, y) => {
+        for (let x = 0; x < ln.length; x++) {
+          const m = hs.mask[y][x]; if (m === " ") continue;
+          const r = r0 + y, c = c0 + x;
+          if (m === "x") set(r, c, " ", BG_COL.w, 0);
+          else if (m === "#") {
+            set(r, c, ".", [0.30, 0.25, 0.18]);
+            if (r >= 0 && r < H && c >= 0 && c < W) winList.push({ i: r * W + c, tOn: 8.2 + 1.6 * rr(), ph: rr() });
+          } else set(r, c, ln[x], BG_COL[m], m === "w" ? 0.75 : 0.9);
+        }
+      });
+      if (hs.chim) chimList.push({ r: r0 + hs.chim[0], c: c0 + hs.chim[1], ph: rr() });
+      c0 += hs.lines[0].length + 1;
+    });
+  }
+  // --- pine forest along the horizon (sparser inside the villages)
+  const ps = Math.max(1, Math.round(H / 75)), pineC = [0.14, 0.40, 0.24];
+  for (let c = 1; c < W - 1; c += 2 + Math.floor(rr() * 4)) {
+    const inVil = villageSpan.some(([a, b]) => c >= a - 2 && c <= b + 1);
+    if (inVil) continue;
+    const hp = Math.max(2, Math.round((2 + rr() * 3) * ps)), k = 0.55 + rr() * 0.45;
+    for (let j = 0; j < hp; j++) {
+      const r = hz - hp + j;
+      if (j === 0) { set(r, c, "^", pineC, k * 1.2); continue; }
+      const wd = Math.ceil(j * 0.9);
+      for (let d = -wd; d <= wd; d++) {
+        const snowy = d !== -wd && d !== wd && hash2(c + d, r) < 0.22;
+        const chr = d === -wd ? "/" : d === wd ? "\\" : snowy ? "*" : " ";
+        set(r, c + d, chr, snowy ? [0.70, 0.80, 0.86] : pineC, snowy ? 0.35 : k);
+      }
+    }
+    set(hz, c, "|", [0.25, 0.18, 0.12], 0.8);
+  }
+  bgI = new Int32Array(cells.size); bgC = new Uint8Array(cells.size); bgRGB = new Float32Array(cells.size * 3);
+  let j = 0;
+  for (const [i, v] of cells) { bgI[j] = i; bgC[j] = v[0]; bgRGB.set(v.slice(1), 3 * j); j++; }
 }
 
 // ---------------------------------------------------------------- render
@@ -289,16 +378,35 @@ function render(t, spinDeg) {
     const b = 0.35 + 0.35 * Math.sin(t * 1.3 + ph);
     setCell(r * W + c, big > 0.93 ? 42 : 46, 0.62 * b, 0.66 * b, 0.82 * b);
   }
-  // snow
-  for (const s of snow) {
-    const y = (s[1] + t * s[2]) % 1, x = ((s[0] + 0.015 * Math.sin(t * 0.8 + s[3])) % 1 + 1) % 1;
-    setCell(Math.floor(y * H) * W + Math.floor(x * W), s[2] > 0.075 ? 42 : 46, 0.85, 0.88, 0.95);
+  // far snow (behind the mountains)
+  for (const s of snowFar) {
+    const y = (s[1] + t * s[2]) % 1, x = ((s[0] + 0.008 * Math.sin(t * 0.5 + s[3])) % 1 + 1) % 1;
+    setCell(Math.floor(y * H) * W + Math.floor(x * W), 46, 0.36, 0.38, 0.46);
+  }
+  // backdrop: mountains, forest, village
+  for (let j = 0; j < bgI.length; j++) setCell(bgI[j], bgC[j], bgRGB[3 * j], bgRGB[3 * j + 1], bgRGB[3 * j + 2]);
+  for (const w of winList) {
+    const on = Math.min(1, Math.max(0, (t - w.tOn) / 0.4)); if (on <= 0) continue;
+    const f = on * (0.85 + 0.15 * Math.sin(t * (1.1 + w.ph) + w.ph * 9));
+    setCell(w.i, 35, 1.0 * f, 0.78 * f, 0.38 * f); emit(w.i, 0.7 * f, 0.5 * f, 0.2 * f);
+  }
+  for (const c of chimList) for (let k = 0; k < 6; k++) {
+    const a = (t * 0.22 + k / 6 + c.ph) % 1;
+    const r = c.r - 1 - Math.floor(a * 6), col = c.c + Math.round(a * 5 + 0.6 * Math.sin(t * 1.3 + k));
+    if (r < 0 || col < 0 || col >= W) continue;
+    const v = 0.55 * (1 - a);
+    setCell(r * W + col, CODE(a < 0.25 ? "o" : a < 0.6 ? "~" : "."), v, v * 1.03, v * 1.12);
   }
   // floor
   for (let i = 0; i < W * H; i++) {
     const fc = floorCh[i]; if (fc === SP || fc === 0) continue;
     const b = floorBr[i] * 0.55, nr = floorNear[i] * lightsOn * 0.5;
     setCell(i, fc, 0.40 * b + 0.55 * nr, 0.44 * b + 0.40 * nr, 0.56 * b + 0.15 * nr);
+  }
+  // mid snow
+  for (const s of snow) {
+    const y = (s[1] + t * s[2]) % 1, x = ((s[0] + 0.015 * Math.sin(t * 0.8 + s[3])) % 1 + 1) % 1;
+    setCell(Math.floor(y * H) * W + Math.floor(x * W), s[2] > 0.075 ? 42 : 46, 0.85, 0.88, 0.95);
   }
   drawSleigh(t);
   // tree: z-buffer
@@ -357,6 +465,13 @@ function render(t, spinDeg) {
     else if (k === ORNAMENT && lum > 1.0) emit(cell, r * 0.25, g * 0.25, b * 0.25);
     else emit(cell, r * 0.07, g * 0.07, b * 0.07);
     if (heat > 0) emit(cell, heat * 0.22, heat * 0.22, heat * 0.26);
+  }
+  drawKids(t, lightsOn);
+  // near snow: big, fast, soft-glowing flakes in front of the tree
+  for (const s of snowNear) {
+    const y = (s[1] + t * s[2]) % 1, x = ((s[0] + 0.03 * Math.sin(t * 1.1 + s[3])) % 1 + 1) % 1;
+    const i = Math.floor(y * H) * W + Math.floor(x * W);
+    setCell(i, 42, 0.95, 0.96, 1.0); emit(i, 0.2, 0.21, 0.24);
   }
   if (t >= 8.4) drawStar(t);
 }
@@ -420,6 +535,54 @@ function drawSleigh(t) {
     for (let x = 0; x < legs.length; x++) put(r + 3, c + x, legs[x], lmask[x]);
   }
   sprite(SLEIGH, row0 - 3, x0 + sx);
+}
+
+// ---------------------------------------------------------------- two kids (bottom right)
+// mask: letter = colour slot, "x" = opaque blank, " " = transparent
+const KID_PAL = {
+  boy:  { h: [0.32, 0.54, 1.0], H: [0.94, 0.95, 1.0], k: [1.0, 0.80, 0.66], e: [0.95, 0.92, 0.88], s: [0.95, 0.24, 0.24],
+          c: [0.32, 0.54, 1.0], l: [0.36, 0.36, 0.46], b: [0.62, 0.40, 0.24], p: [0.48, 0.30, 0.17] },
+  girl: { h: [1.0, 0.28, 0.36], H: [0.96, 0.96, 1.0], k: [1.0, 0.80, 0.66], e: [0.95, 0.92, 0.88], s: [0.96, 0.96, 1.0],
+          c: [1.0, 0.32, 0.42], l: [0.36, 0.36, 0.46], b: [0.62, 0.40, 0.24], p: [0.60, 0.36, 0.20] },
+};
+const BOY = {
+  lines: ["   .o.   ", "  (___)  ", "  (o o)  ", "  _\\=/_  ", " / |#| \\ ", "   |_|   ", "   | |   ", "  _| |_  "],
+  mask:  ["   hHh   ", "  HHHHH  ", "  kexek  ", "  csssc  ", " c ccc c ", "   ccc   ", "   lxl   ", "  bb bb  "],
+};
+const GIRL = {
+  lines: ["   .*.   ", "  (___)  ", " ~(o o)~ ", "  _\\=/_  ", " / |#| \\ ", "  /___\\  ", "   | |   ", "  _| |_  "],
+  mask:  ["   hHh   ", "  HHHHH  ", " pkexekp ", "  csssc  ", " c ccc c ", "  ccccc  ", "   lxl   ", "  bb bb  "],
+};
+
+function drawKids(t, lightsOn) {
+  const kw = 9, total = 2 * kw + 1;
+  const btnRows = Math.ceil(50 / lh);
+  const feet = H - 2 - btnRows, top = feet - 7;
+  const x0 = Math.max(0, Math.min(W - 2 - total, Math.round(cx + fx * 1.6 / CAM_D)));
+  const lit = 0.72 + 0.28 * lightsOn;
+  const cheer = (t % 6.0) < 2.2;                          // every 6 s: girl waves, boy hops
+  const flap = Math.sin(t * 9) > 0;
+  const put = (r, c, chr, col) => {
+    if (r < 0 || r >= H || c < 0 || c >= W) return;
+    const i = r * W + c;
+    if (col === null) { setCell(i, SP, 0, 0, 0); return; }
+    setCell(i, CODE(chr), col[0] * lit, col[1] * lit, col[2] * lit);
+    emit(i, 0.05 * lightsOn, 0.035 * lightsOn, 0.01 * lightsOn);   // warm spill from the tree
+  };
+  const kid = (sp, pal, c0, dy, blink, wave) => sp.lines.forEach((ln, y) => {
+    for (let x = 0; x < ln.length; x++) {
+      const m = sp.mask[y][x]; if (m === " ") continue;
+      if (wave && y === 4 && x === 7) continue;              // right arm is raised instead
+      let chr = ln[x];
+      if (m === "e" && blink) chr = "-";
+      put(top + y + dy, c0 + x, chr, m === "x" ? null : pal[m]);
+    }
+    if (wave && y === 2) put(top + y + dy, c0 + 8, "o", pal.k);
+    if (wave && y === 3) put(top + y + dy, c0 + 7, "/", pal.c);
+  });
+  const boyHop = cheer && Math.sin(t * 7) > 0.4 ? -1 : 0;
+  kid(BOY, KID_PAL.boy, x0, boyHop, (t + 1.3) % 4.3 < 0.15, false);
+  kid(GIRL, KID_PAL.girl, x0 + kw + 1, 0, (t + 0.4) % 3.7 < 0.15, cheer && flap);
 }
 
 function drawStar(t) {
@@ -540,11 +703,12 @@ requestAnimationFrame(tick);
 
 // ================================================================ guestbook (Supabase REST)
 // Supabase > Project Settings > API (Data API) 에서 복사해 넣으세요.
-const SUPABASE_URL = "https://svmwrykounoflpxnzgjs.supabase.co";        // 예: "https://abcdefgh.supabase.co"
+const SUPABASE_URL = "https://svmwrykounoflpxnzgjs.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_w7EIDg4jkV7Asinfc759Ag_aBlipobD";   // Publishable key(sb_publishable_…) 또는 legacy anon key. 공개돼도 되는 키, 권한은 RLS로 제한
 const GB_TABLE = "guestbook";
 const GB_SCROLL_SPEED = 14;     // px / sec, 자동 스크롤 속도
 const GB_COOLDOWN = 30;         // sec, 같은 브라우저에서 연속 작성 제한
+const GB_REFRESH = 10;          // sec, 다른 사람이 쓴 새 글을 다시 불러오는 주기
 
 const gbList = document.getElementById("gbList"), gbCount = document.getElementById("gbCount");
 const modal = document.getElementById("modal"), gbForm = document.getElementById("gbForm");
@@ -655,7 +819,7 @@ gbForm.addEventListener("submit", async e => {
 });
 
 gbLoad();
-setInterval(gbLoad, 30000);
+setInterval(gbLoad, GB_REFRESH * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) gbLoad(); });
 requestAnimationFrame(gbScroll);
 </script>
